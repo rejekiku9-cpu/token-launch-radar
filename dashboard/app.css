@@ -291,6 +291,8 @@ footer .fine { font-size: 12px; color: #8394ad; }
   align-content: start;
 }
 
+.detail[hidden], .backdrop[hidden] { display: none; }
+
 .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s2); }
 
 .detail h2 { font-size: 22px; line-height: 1.2; }
