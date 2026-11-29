@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Token Launch Radar</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">
+      <h1>Token Launch Radar</h1>
+      <p class="sub" id="asof">Loading the sealed snapshot…</p>
+    </div>
+    <p class="model-note">Implied value = TVL × category peer median (mcap/TVL) × age factor × growth factor, all from the snapshot's own records.</p>
+    <div class="filters">
+      <label class="field search">
+        <span>Search</span>
+        <input id="q" type="search" placeholder="Name, slug or category" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>Category</span>
+        <select id="category"></select>
+      </label>
+      <label class="field">
+        <span>Chain</span>
+        <select id="chain"></select>
+      </label>
+      <label class="check">
+        <input id="watch" type="checkbox">
+        <span>Watchlist only</span>
+      </label>
+      <label class="field">
+        <span>Sort</span>
+        <select id="sort">
+          <option value="implied_value_usd">Implied value, high to low</option>
+          <option value="tvl_usd">TVL, high to low</option>
+          <option value="change_7d">7d change, high to low</option>
+          <option value="age_days">Age, oldest first</option>
+          <option value="name">Name, A to Z</option>
+          <option value="category">Category, A to Z</option>
+          <option value="rank">Rank, best first</option>
+        </select>
+      </label>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="bar">
+    <p id="count" class="count" aria-live="polite"></p>
+    <p class="hint">Click a row for the detail view; the Farm button opens its plan.</p>
+  </div>
+
+  <div class="table-wrap">
+    <table id="board">
+      <thead>
+        <tr>
+          <th><button type="button" data-sort="rank" data-label="Rank">Rank</button></th>
+          <th><button type="button" data-sort="name" data-label="Protocol">Protocol</button></th>
+          <th><button type="button" data-sort="category" data-label="Category">Category</button></th>
+          <th>Chains</th>
+          <th class="num"><button type="button" data-sort="tvl_usd" data-label="TVL">TVL</button></th>
+          <th class="num"><button type="button" data-sort="change_7d" data-label="7d">7d</button></th>
+          <th class="num"><button type="button" data-sort="age_days" data-label="Age">Age</button></th>
+          <th class="num"><button type="button" data-sort="implied_value_usd" data-label="Implied value">Implied value</button></th>
+          <th>Farm</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="empty" id="empty" hidden>No protocols match those filters.</p>
+
+  <footer>
+    <p><strong>How to use this board.</strong> The 40 watchlist slugs are always present; the rest of the rows are pre-token protocols the radar found below the floor, ranked by implied value. Filter by category or chain, search a name, or tick watchlist-only, then click a row for its value breakdown and the full farm plan. Sort any column by clicking its header.</p>
+    <p class="fine">A board row is this entry's own claim, not a prediction and not make.fun's. A protocol <em>records no token</em> only per DefiLlama's record at the snapshot date: that is not proof no token exists, and an implied value is not a price, a yield or advice. Farm plans are generic sequences to follow at your own risk.</p>
+  </footer>
+</main>
+
+<aside id="detail" class="detail" hidden aria-label="Protocol detail"></aside>
+<div id="backdrop" class="backdrop" hidden></div>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
