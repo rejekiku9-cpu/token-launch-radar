@@ -215,13 +215,11 @@ function compactUsd(n: number): string {
   return `$${Math.round(n)}`;
 }
 
-/** A position band in dollars, scaled to the protocol's own TVL. */
+/** A position band in dollars, set by the protocol's TVL bucket. */
 function positionBand(tvl: number): { low: number; high: number } {
-  if (tvl >= 5_000_000_000) return { low: 250, high: 2_500 };
-  if (tvl >= 1_000_000_000) return { low: 150, high: 1_500 };
-  if (tvl >= 100_000_000) return { low: 100, high: 1_000 };
-  if (tvl >= 10_000_000) return { low: 75, high: 750 };
-  return { low: 50, high: 500 };
+  if (tvl >= 100_000_000) return { low: 1_000, high: 10_000 };
+  if (tvl >= 10_000_000) return { low: 300, high: 3_000 };
+  return { low: 100, high: 1_000 };
 }
 
 /** The chain's own bridge, where one has a common name, else a neutral phrase. */
@@ -303,7 +301,11 @@ function categoryPlay(p: SnapshotProtocol, chain: string, capital: number): stri
 }
 
 /** 4-7 concrete farm steps from the row's own record: cost and time on every one. */
-function farmSteps(p: SnapshotProtocol, scored: Scored): string[] {
+function farmSteps(
+  p: SnapshotProtocol,
+  scored: Scored,
+  peerRank: { rank: number; total: number } | null,
+): string[] {
   const chain = p.chains.length > 0 ? p.chains[0]! : 'its main chain';
   const band = positionBand(p.tvl_usd);
   const gas = gasEstimate(p.tvl_usd);
@@ -326,10 +328,28 @@ function farmSteps(p: SnapshotProtocol, scored: Scored): string[] {
   steps.push(
     `Watch ${p.name}'s governance forum and testnet for contributor or tester roles (free, ~2 h setup) - the highest hit-rate pre-launch signal${category === null ? '' : ` for ${category.toLowerCase()} protocols`}. Cost: nothing but the time. Time: 2 hours.`,
   );
+  const standing = tvlStanding(tvlText, peerRank);
   steps.push(
-    `If a token goes live, review the vesting schedule before selling; a typical TGE unlocks 5-15% at launch. Cost: nothing. Time: 20 minutes.`,
+    `If a token goes live, review the vesting schedule before selling; a typical TGE unlocks 5-15% at launch.${standing} Cost: nothing. Time: 20 minutes.`,
   );
   return steps.slice(0, 7);
+}
+
+/** Where a protocol's TVL sits among the board's rows in its own category. */
+function tvlStanding(
+  tvlText: string,
+  peerRank: { rank: number; total: number } | null,
+): string {
+  if (peerRank === null || peerRank.total === 0) return '';
+  if (peerRank.total === 1) {
+    return ` At ${tvlText} TVL it is the only protocol from its category on this board.`;
+  }
+  if (peerRank.rank === 1) {
+    return ` At ${tvlText} TVL it holds the largest TVL of the ${peerRank.total} protocols from its category on this board.`;
+  }
+  const share = peerRank.rank / peerRank.total;
+  const third = share <= 1 / 3 ? 'top' : share <= 2 / 3 ? 'middle' : 'bottom';
+  return ` At ${tvlText} TVL it sits in the ${third} third of its category (${peerRank.rank} of ${peerRank.total} on this board).`;
 }
 
 /** The board's rows: watchlist first-checked, then the top pre-token protocols, unique values. */
@@ -368,12 +388,30 @@ export function buildBoard(snapshot: Snapshot): BoardRow[] {
     previous = value;
   }
 
+  // TVL rank within each category, taken from the board's own rows so the step quotes a figure the
+  // reader can verify on the table above it.
+  const groups = new Map<string, Scored[]>();
+  for (const s of unique) {
+    const key = (s.protocol.category ?? '').trim();
+    if (key === '') continue;
+    const list = groups.get(key) ?? [];
+    list.push(s);
+    groups.set(key, list);
+  }
+  const peerRanks = new Map<string, { rank: number; total: number }>();
+  for (const list of groups.values()) {
+    for (const s of list) {
+      const above = list.filter((o) => o.protocol.tvl_usd > s.protocol.tvl_usd).length;
+      peerRanks.set(s.protocol.slug, { rank: above + 1, total: list.length });
+    }
+  }
+
   return unique.map((s, i) => ({
     slug: s.protocol.slug,
     name: s.protocol.name,
     rank: i + 1,
     implied_value_usd: s.implied,
-    farm_steps: farmSteps(s.protocol, s),
+    farm_steps: farmSteps(s.protocol, s, peerRanks.get(s.protocol.slug) ?? null),
     category: s.protocol.category,
     chains: s.protocol.chains,
     tvl_usd: s.protocol.tvl_usd,
