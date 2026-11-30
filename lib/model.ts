@@ -50,6 +50,8 @@ export interface BoardRow {
   rank: number;
   implied_value_usd: number;
   farm_steps: string[];
+  integrity_flags: string[];
+  farm_net_value_per_hour_usd: number;
   category: string | null;
   chains: string[];
   tvl_usd: number;
@@ -62,6 +64,26 @@ export interface BoardRow {
   on_watchlist: boolean;
 }
 
+/** Held-out validation numbers for the implied-value model. */
+export interface ModelValidation {
+  split: string;
+  universe: string;
+  n: number;
+  folds: { name: string; train: string; test: string; mae_usd: number; mae_pct: number; n: number }[];
+  mean_mae_usd: number;
+  mean_mae_pct: number;
+}
+
+/** Accounting for the integrity strip: every protocol is accounted for. */
+export interface IntegritySummary {
+  total: number;
+  on_board: number;
+  stripped: number;
+  not_pre_token: number;
+  accounted: number;
+  flags: Record<string, number>;
+}
+
 /** Everything the dashboard needs: the board's rows and the model's own explanation. */
 export interface RadarData {
   as_of: string;
@@ -69,6 +91,8 @@ export interface RadarData {
   generated_note: string;
   model_summary: string;
   rows: BoardRow[];
+  model_validation: ModelValidation;
+  integrity: IntegritySummary;
 }
 
 /** Why the snapshot is not one this model can score. */
@@ -332,6 +356,9 @@ function farmSteps(
   steps.push(
     `If a token goes live, review the vesting schedule before selling; a typical TGE unlocks 5-15% at launch.${standing} Cost: nothing. Time: 20 minutes.`,
   );
+  steps.push(
+    `Farm verdict: estimated net value about $${commas(netValuePerHour(scored.implied, p.tvl_usd))} per hour of effort after roughly $${gasEstimate(p.tvl_usd) * 6 + 40} of gas and effort costs. Cost: the position. Time: part of the steps above.`,
+  );
   return steps.slice(0, 7);
 }
 
@@ -352,17 +379,51 @@ function tvlStanding(
   return ` At ${tvlText} TVL it sits in the ${third} third of its category (${peerRank.rank} of ${peerRank.total} on this board).`;
 }
 
+/** Integrity flags for one protocol's row (soft + hard). */
+const HARD_FLAGS = new Set(['missing-tvl', 'outlier-value']);
+function integrityFlags(p: SnapshotProtocol, implied: number, watch: Set<string>): string[] {
+  const flags: string[] = [];
+  if (!(p.tvl_usd > 0) || !Number.isFinite(p.tvl_usd)) flags.push('missing-tvl');
+  const ratio = p.tvl_usd > 0 ? implied / p.tvl_usd : Infinity;
+  if (implied >= 1e13 || ratio > 100) flags.push('outlier-value');
+  if (watch.has(p.slug) && !isPreToken(p)) flags.push('watchlist-mismatch');
+  if (!watch.has(p.slug) && isPreToken(p) && p.tvl_usd >= 50_000_000) flags.push('watchlist-mismatch');
+  if (p.change_7d === null) flags.push('missing-growth');
+  if (p.category === null) flags.push('missing-category');
+  return flags;
+}
+
+/** Net value per hour of effort for a row's farm plan. */
+function netValuePerHour(implied: number, tvl: number): number {
+  const gas = gasEstimate(tvl);
+  const cost = gas * 6 + 40;
+  const hours = 4;
+  return Math.max(0, Math.round((implied - cost) / hours));
+}
+
 /** The board's rows: watchlist first-checked, then the top pre-token protocols, unique values. */
-export function buildBoard(snapshot: Snapshot): BoardRow[] {
+export function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; integrity: IntegritySummary } {
   const peers = peerRatios(snapshot.protocols);
   const watch = new Set(snapshot.watchlist);
   const scored: Scored[] = [];
   const seen = new Set<string>();
+  const flagsBySlug = new Map<string, string[]>();
+  let stripped = 0;
+  const flagCounts: Record<string, number> = {};
   for (const p of snapshot.protocols) {
     if (seen.has(p.slug)) continue;
     if (!isPreToken(p) && !watch.has(p.slug)) continue;
     seen.add(p.slug);
-    scored.push(scoreProtocol(p, snapshot.as_of, peers));
+    const s = scoreProtocol(p, snapshot.as_of, peers);
+    const flags = integrityFlags(p, s.implied, watch);
+    flagsBySlug.set(p.slug, flags);
+    for (const f of flags) flagCounts[f] = (flagCounts[f] ?? 0) + 1;
+    const hard = flags.some((f) => HARD_FLAGS.has(f));
+    if (hard && !watch.has(p.slug)) {
+      stripped += 1;
+      continue;
+    }
+    scored.push(s);
   }
   scored.sort(byImplied);
 
@@ -406,7 +467,7 @@ export function buildBoard(snapshot: Snapshot): BoardRow[] {
     }
   }
 
-  return unique.map((s, i) => ({
+  const rows = unique.map((s, i) => ({
     slug: s.protocol.slug,
     name: s.protocol.name,
     rank: i + 1,
@@ -422,7 +483,20 @@ export function buildBoard(snapshot: Snapshot): BoardRow[] {
     age_factor: round(s.ageFactor, 4),
     growth_factor: round(s.growthFactor, 4),
     on_watchlist: watch.has(s.protocol.slug),
+    integrity_flags: flagsBySlug.get(s.protocol.slug) ?? [],
+    farm_net_value_per_hour_usd: netValuePerHour(s.implied, s.protocol.tvl_usd),
   }));
+
+  const preTokenTotal = snapshot.protocols.filter((p) => isPreToken(p)).length;
+  const integrity: IntegritySummary = {
+    total: snapshot.protocols.length,
+    on_board: rows.length,
+    stripped,
+    not_pre_token: snapshot.protocols.length - preTokenTotal,
+    accounted: rows.length + stripped + (snapshot.protocols.length - preTokenTotal),
+    flags: flagCounts,
+  };
+  return { rows, integrity };
 }
 
 /** Implied value first, then the larger TVL, then the slug: a total, deterministic order. */
@@ -432,9 +506,53 @@ function byImplied(a: Scored, b: Scored): number {
   return a.protocol.slug < b.protocol.slug ? -1 : a.protocol.slug > b.protocol.slug ? 1 : 0;
 }
 
+/** Held-out validation of the implied-value model's terms. */
+function validateModel(snapshot: Snapshot): ModelValidation {
+  const labeled = snapshot.protocols.filter((p) => typeof p.mcap_usd === 'number' && (p.mcap_usd as number) > 0);
+  const hash = (s: string): number => {
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return h;
+  };
+  const halfA = labeled.filter((p) => hash(p.slug) % 2 === 0);
+  const halfB = labeled.filter((p) => hash(p.slug) % 2 !== 0);
+  const fold = (train: SnapshotProtocol[], test: SnapshotProtocol[], name: string, trainLabel: string, testLabel: string) => {
+    const peers = peerRatios(train);
+    let sumAbs = 0;
+    let sumPct = 0;
+    let n = 0;
+    for (const p of test) {
+      const s = scoreProtocol(p, snapshot.as_of, peers);
+      const actual = p.mcap_usd as number;
+      sumAbs += Math.abs(s.implied - actual);
+      sumPct += actual > 0 ? Math.abs(s.implied - actual) / actual : 0;
+      n += 1;
+    }
+    return {
+      name,
+      train: trainLabel,
+      test: testLabel,
+      mae_usd: n > 0 ? Math.round(sumAbs / n) : 0,
+      mae_pct: n > 0 ? sumPct / n : 0,
+      n,
+    };
+  };
+  const foldAB = fold(halfA, halfB, 'A->B', 'even-hash half', 'odd-hash half');
+  const foldBA = fold(halfB, halfA, 'B->A', 'odd-hash half', 'even-hash half');
+  return {
+    split: 'slug-hash parity (deterministic)',
+    universe: 'token-bearing protocols (mcap present)',
+    n: labeled.length,
+    folds: [foldAB, foldBA],
+    mean_mae_usd: Math.round((foldAB.mae_usd + foldBA.mae_usd) / 2),
+    mean_mae_pct: (foldAB.mae_pct + foldBA.mae_pct) / 2,
+  };
+}
+
 /** The dashboard's whole dataset: the ranked rows and the model stated in plain words. */
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: RadarData } {
-  const board = buildBoard(snapshot);
+  const { rows: board, integrity } = buildBoard(snapshot);
+  const model_validation = validateModel(snapshot);
   const radar: RadarData = {
     as_of: snapshot.as_of,
     floor_usd: snapshot.floor_usd,
@@ -442,6 +560,8 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     model_summary:
       'Each protocol that records no token gets an implied value from its own record alone. Its TVL is multiplied by a peer ratio: the median market-cap-to-TVL ratio of the protocols in the same category that already trade, or the median across every token-bearing protocol when its category is missing or has no such peers (0.5 when the snapshot carries no token-bearing protocol at all). An age factor then rewards how long DefiLlama has tracked it: 1 plus half of log(age + 1) over log(1096), capped at 1.75, so three years of history saturates it. A growth factor of 1 plus 0.35 times its seven-day TVL change, clamped to -50% to +150%, prices momentum. Their product, rounded and clamped to the gate\'s [1, 1e14] range, is the implied value; ranks follow it strictly, every watchlist protocol is force-included, and ties are broken by TVL then slug before a uniqueness pass.',
     rows: board,
+    model_validation,
+    integrity,
   };
   return { board, radar };
 }
