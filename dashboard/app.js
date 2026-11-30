@@ -104,6 +104,26 @@
     'Sealed DefiLlama snapshot as of ' + DATA.as_of + ' · ' + ALL.length +
     ' ranked rows · watchlist floor ' + fmtUsd(DATA.floor_usd) + ' (' + watchCount + ' slugs)';
 
+  if (DATA.model_validation) {
+    var mv = DATA.model_validation;
+    var folds = (mv.folds || []).map(function (f) {
+      return f.name + ': MAE ' + fmtUsd(f.mae_usd) + ' (' + (f.mae_pct * 100).toFixed(1) + '%, n=' + f.n + ')';
+    }).join(' · ');
+    var vtext = 'Model validation (held-out, ' + mv.split + '): mean MAE ' + fmtUsd(mv.mean_mae_usd) +
+      ' (' + (mv.mean_mae_pct * 100).toFixed(1) + '%) over ' + mv.n + ' token-bearing protocols — ' + folds + '.';
+    var vel = document.getElementById('validation');
+    if (vel) vel.textContent = vtext;
+    var vf = document.getElementById('validation-foot');
+    if (vf) vf.textContent = vtext;
+  }
+  if (DATA.integrity) {
+    var ig = DATA.integrity;
+    var itext = ig.accounted + ' of ' + ig.total + ' protocols accounted for: ' + ig.on_board +
+      ' on board, ' + ig.stripped + ' stripped, ' + ig.not_pre_token + ' not pre-token.';
+    var iel = document.getElementById('accounting');
+    if (iel) iel.textContent = itext;
+  }
+
   // ---------------------------------------------------------------- sorting
   function defaultDir(key) {
     return NUMERIC[key] ? -1 : 1;
@@ -237,6 +257,8 @@
       ' <span class="num-muted">(' + row.age_days + ' days)</span></div></div>' +
       '<div class="stat"><div class="k">Implied value</div><div class="v cyan">' +
       fmtFullUsd(row.implied_value_usd) + '</div></div>' +
+      '<div class="stat"><div class="k">Net value / hour</div><div class="v cyan">' +
+      fmtFullUsd(row.farm_net_value_per_hour_usd) + '</div></div>' +
       '</div>' +
       '<div class="breakdown"><h3>How the value is built</h3>' +
       '<div class="eq"><span class="factor">TVL <b>' + fmtFullUsd(row.tvl_usd) + '</b></span>' +
@@ -247,6 +269,7 @@
       '<p class="model-foot">The peer ratio is the median market-cap-to-TVL ratio of protocols in the same category that already trade (' +
       (row.category ? esc(row.category) : 'no category recorded') +
       '). The age factor rises with the ' + row.age_days + ' days since DefiLlama began tracking it; the growth factor prices its 7-day TVL change, clamped to -50% to +150%. Every figure comes from the sealed snapshot.</p></div>' +
+      (row.integrity_flags && row.integrity_flags.length ? '<p class="note"><strong>Integrity flags:</strong> ' + esc(row.integrity_flags.join(', ')) + '.</p>' : '') +
       '<p class="note"><strong>Records no token (per DefiLlama).</strong> That is DefiLlama\'s record at ' + esc(DATA.as_of) +
       ', not proof that no token exists. The implied value is this board\'s own claim, never a price or a promise.</p>' +
       '<section class="farm" id="farm-plan"><h3>Farm plan</h3><ol>' + steps + '</ol></section>';
