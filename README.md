@@ -1,8 +1,8 @@
 # Token Launch Radar
 
-[![Competition: token-radar-01](https://img.shields.io/badge/Competition-token--radar--01-blue)](https://make.fun/bounty/token-radar-01)
-[![Prize: $1,325 USDC](https://img.shields.io/badge/Prize-%241%2C325%20USDC-gold)](https://make.fun/bounty/token-radar-01)
-[![Builds: Node 22](https://img.shields.io/badge/Builds-Node%2022-green)](https://make.fun/bounty/token-radar-01)
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/rejekiku9-cpu/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/rejekiku9-cpu/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
 Token Launch Radar is a deterministic, network-free radar that reads a sealed DefiLlama snapshot of the protocol universe, scores every protocol that records no token with an implied value derived only from its own record (TVL multiplied by a category peer median market-cap-to-TVL ratio, an age factor and a growth factor), and hands back a ranked board of up to 360 protocols plus concrete, costed farm plans for each. It ships a static, sortable and filterable dashboard with a per-protocol detail view, an integrity strip that accounts for every protocol, and a held-out validation of the implied-value model.
 
